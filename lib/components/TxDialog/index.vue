@@ -181,7 +181,7 @@ async function initData() {
             // Every sub component should have a initial function
             if (msgBox.value && msgBox.value.initial) msgBox.value.initial();
         } catch (err) {
-            error.value = err;
+            error.value = err as string;
         }
 
         // account.value = await getAccount(props.endpoint, props.sender).then(x => x.account);
@@ -251,7 +251,7 @@ async function sendTx() {
                 props.endpoint,
                 String(feeAmount.value),
                 feeDenom.value,
-                String(gasInfo.value),
+                tx.fee.gas,
                 memo.value
             );
         } else {
@@ -271,7 +271,7 @@ async function sendTx() {
         });
     } catch (e) {
         sending.value = false;
-        error.value = e;
+        error.value = e as string;
     }
 }
 

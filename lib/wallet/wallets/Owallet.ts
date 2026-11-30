@@ -30,6 +30,7 @@ import {
 } from '@cosmjs/cosmwasm-stargate';
 import { Tendermint37Client } from '@cosmjs/tendermint-rpc';
 import { Decimal } from '@cosmjs/math';
+import { getAminoOnlySigner, isNanoLedgerAccount } from './ledgerSigner';
 export class Owallet implements AbstractWallet {
     // @ts-ignore
     name: WalletName.Owallet;
@@ -64,7 +65,15 @@ export class Owallet implements AbstractWallet {
     isEthermint() {
         return this.conf.hdPath && this.conf.hdPath.startsWith("m/44'/60");
     }
+    async isLedger(): Promise<boolean> {
+        // @ts-ignore
+        return isNanoLedgerAccount(window.owallet, this.chainId);
+    }
     async sign(transaction: Transaction): Promise<TxRaw> {
+        // Ledger cannot sign SIGN_MODE_DIRECT: always use Amino (incl. wasm msgs)
+        if (await this.isLedger()) {
+            return this.signAmino(transaction);
+        }
         // sign wasm tx with signDirect
         if (
             transaction.messages.findIndex((x) =>
@@ -195,10 +204,17 @@ export class Owallet implements AbstractWallet {
         const optionsClient = {
             broadcastPollIntervalMs: 600,
             gasPrice: GasPrice.fromString(`${fee}${denom}`),
+            registry: this.registry,
+            aminoTypes: this.aminoTypes,
         };
         const tmClient = await Tendermint37Client.connect(rpc);
+        // Ledger cannot sign SIGN_MODE_DIRECT. cosmjs signs Direct whenever the
+        // signer has `signDirect`, so give it an Amino-only signer for Ledger.
         // @ts-ignore
-        const offlineSigner = window.owallet.getOfflineSigner(this.chainId);
+        const provider = window.owallet;
+        const offlineSigner = (await this.isLedger())
+            ? await getAminoOnlySigner(provider, this.chainId)
+            : provider.getOfflineSigner(this.chainId);
         const client = await SigningCosmWasmClient.createWithSigner(
             tmClient as any,
             offlineSigner,
@@ -216,8 +232,6 @@ export class Owallet implements AbstractWallet {
         gas: string,
         memo?: string
     ): Promise<any> {
-        console.log('signAndBroadcast signAndBroadcast');
-        // @ts-ignore
         const client = await this.getCosmWasmClient(
            rpc,
            amountFee,

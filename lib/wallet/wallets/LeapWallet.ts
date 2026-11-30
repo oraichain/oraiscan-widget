@@ -153,8 +153,6 @@ export class LeapWallet implements AbstractWallet {
             signDoc
         );
 
-        console.log(signature, 'signature', signed);
-
         const signedTxBody = {
             messages: signed.msgs.map((msg) => this.aminoTypes.fromAmino(msg)),
             memo: signed.memo,
