@@ -11,6 +11,7 @@ import { makeSignDoc as makeSignDocAmino } from "@cosmjs/amino";
 import { createWasmAminoConverters, SigningCosmWasmClient } from "@cosmjs/cosmwasm-stargate";
 import { Tendermint37Client } from "@cosmjs/tendermint-rpc";
 import { EncodeObject } from "@cosmjs/proto-signing";
+import { getAminoOnlySigner, isNanoLedgerAccount } from "./ledgerSigner";
 
 export class KeplerWallet implements AbstractWallet {
     // @ts-ignore
@@ -42,7 +43,15 @@ export class KeplerWallet implements AbstractWallet {
     isEthermint() {
         return this.conf.hdPath && this.conf.hdPath.startsWith("m/44'/60")
     }
+    async isLedger(): Promise<boolean> {
+        // @ts-ignore
+        return isNanoLedgerAccount(window.keplr, this.chainId)
+    }
     async sign(transaction: Transaction): Promise<TxRaw> {
+        // Ledger cannot sign SIGN_MODE_DIRECT: always use Amino (incl. wasm msgs)
+        if (await this.isLedger()) {
+            return this.signAmino(transaction)
+        }
         // sign wasm tx with signDirect
         if (transaction.messages.findIndex(x => x.typeUrl.startsWith("/cosmwasm.wasm")) > -1) {
             return this.signDirect(transaction)
@@ -145,10 +154,18 @@ export class KeplerWallet implements AbstractWallet {
         const optionsClient = {
             broadcastPollIntervalMs: 600,
             gasPrice: GasPrice.fromString(`${fee}${denom}`),
+            registry: this.registry,
+            aminoTypes: this.aminoTypes,
         };
         const tmClient = await Tendermint37Client.connect(rpc);
+        // Ledger cannot sign SIGN_MODE_DIRECT. cosmjs signs Direct whenever the
+        // signer has `signDirect`, so give it an Amino-only signer for Ledger.
         // @ts-ignore
-        const offlineSigner = window.getOfflineSigner(this.chainId);
+        const provider = window.keplr;
+        const offlineSigner = (await this.isLedger())
+            ? await getAminoOnlySigner(provider, this.chainId)
+            : // @ts-ignore
+              window.getOfflineSigner(this.chainId);
         const client = await SigningCosmWasmClient.createWithSigner(
             tmClient as any,
             offlineSigner,

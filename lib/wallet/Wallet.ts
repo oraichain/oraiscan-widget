@@ -60,6 +60,7 @@ export interface AbstractWallet {
         rpc: string,
         fee?: string,
         denom?: string,
+        gas?: string,
         memo?: string
     ): Promise<any>;
 }
